@@ -220,8 +220,14 @@ private suspend fun renameProject(state: AppState, project: Project, name: Strin
 private fun openFolder(context: Context, project: String?): Boolean {
     val path = "primary:RomTools" + if (project == null) "" else "/$project"
     val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", path)
-    val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    return runCatching { context.startActivity(intent) }.isSuccess
+    fun view() = Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+    val intents = listOf(
+        view().setClassName("com.google.android.documentsui", FILES_ACTIVITY),
+        view().setClassName("com.android.documentsui", FILES_ACTIVITY),
+        view(),
+        Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, uri)
+    )
+    return intents.any { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
 }
+
+private const val FILES_ACTIVITY = "com.android.documentsui.files.FilesActivity"
