@@ -1,9 +1,10 @@
 package com.dandatools.ui.home
 
-import android.content.Context
-import android.content.Intent
+import android.net.Uri
 import android.provider.DocumentsContract
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,6 +67,17 @@ fun HomePage(state: AppState) {
     var dialog by remember { mutableStateOf<HomeDialog?>(null) }
     var newName by rememberSaveable { mutableStateOf("") }
     fun toast(id: Int) = Toast.makeText(context, context.getString(id), Toast.LENGTH_SHORT).show()
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val name = projectOf(uri)
+        state.refresh()
+        val picked = state.projects.projects.value.firstOrNull { it.name == name }
+        when {
+            picked == null -> toast(R.string.folder_outside)
+            !state.projects.isValidName(picked.name) -> toast(R.string.invalid_name)
+            else -> state.select(picked.ensure())
+        }
+    }
 
     FlatCard(position = ItemPosition.SINGLE) {
         Column(modifier = Modifier.padding(Dimens.inner)) {
@@ -125,7 +137,7 @@ fun HomePage(state: AppState) {
             }
             Spacer(Modifier.height(24.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                PillButton(text = stringResource(R.string.open_folder), onClick = { if (!openFolder(context, current?.name)) toast(R.string.no_file_manager) })
+                PillButton(text = stringResource(R.string.open_folder), onClick = { runCatching { folderPicker.launch(folderUri(current?.name)) }.onFailure { toast(R.string.no_file_manager) } })
                 PillButton(text = stringResource(R.string.get_started), primary = true, enabled = current != null, onClick = { state.open(Screen.Tools) })
             }
         }
@@ -217,17 +229,14 @@ private suspend fun renameProject(state: AppState, project: Project, name: Strin
     e.message
 }
 
-private fun openFolder(context: Context, project: String?): Boolean {
-    val path = "primary:RomTools" + if (project == null) "" else "/$project"
-    val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", path)
-    fun view() = Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
-    val intents = listOf(
-        view().setClassName("com.google.android.documentsui", FILES_ACTIVITY),
-        view().setClassName("com.android.documentsui", FILES_ACTIVITY),
-        view(),
-        Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, uri)
-    )
-    return intents.any { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
-}
+private const val STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+private const val ROOT_ID = "primary:RomTools"
 
-private const val FILES_ACTIVITY = "com.android.documentsui.files.FilesActivity"
+private fun folderUri(project: String?): Uri =
+    DocumentsContract.buildDocumentUri(STORAGE_AUTHORITY, if (project == null) ROOT_ID else "$ROOT_ID/$project")
+
+private fun projectOf(uri: Uri): String? {
+    if (uri.authority != STORAGE_AUTHORITY) return null
+    val id = DocumentsContract.getTreeDocumentId(uri)
+    return if (id.startsWith("$ROOT_ID/")) id.removePrefix("$ROOT_ID/").substringBefore('/') else null
+}

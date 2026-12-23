@@ -177,4 +177,5 @@
     <string name="select_line">Baris</string>
     <string name="select_method">Method</string>
     <string name="select_free">Bebas</string>
+    <string name="folder_outside">Pilih folder di dalam RomTools</string>
 </resources>
